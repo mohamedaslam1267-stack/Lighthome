@@ -1,21 +1,26 @@
 package com.lite.tvhome;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextClock;
 import android.widget.TextView;
 
@@ -27,8 +32,9 @@ import java.util.Set;
 
 public class MainActivity extends Activity {
 
-    private LinearLayout row;
+    private LinearLayout grid;
     private float d;
+    private int screenW;
 
     private int dp(int v) { return (int) (v * d + 0.5f); }
 
@@ -36,44 +42,40 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         d = getResources().getDisplayMetrics().density;
+        screenW = getResources().getDisplayMetrics().widthPixels;
 
         FrameLayout root = new FrameLayout(this);
-        // Static dark gradient wallpaper (no images, no animation)
+        // Static wallpaper: deep blue -> near black (no image, no animation)
         root.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xFF2C2C2E, 0xFF000000}));
+                new int[]{0xFF1E2A4A, 0xFF0A0A12}));
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(56), dp(40), dp(56), dp(40));
 
         TextClock clock = new TextClock(this);
         clock.setFormat12Hour("h:mm a");
         clock.setFormat24Hour("HH:mm");
         clock.setTextColor(Color.WHITE);
-        clock.setTextSize(40);
+        clock.setTextSize(30);
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         clock.setGravity(Gravity.END);
+        clock.setPadding(dp(48), dp(24), dp(48), dp(4));
         page.addView(clock, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        View spacer = new View(this);
-        page.addView(spacer, new LinearLayout.LayoutParams(0, 0, 1f));
-
-        HorizontalScrollView hsv = new HorizontalScrollView(this);
-        hsv.setHorizontalScrollBarEnabled(false);
-        hsv.setClipChildren(false);
-        hsv.setClipToPadding(false);
-        hsv.setSmoothScrollingEnabled(false);
-        row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setClipChildren(false);
-        hsv.addView(row);
-        page.addView(hsv, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        View spacer2 = new View(this);
-        page.addView(spacer2, new LinearLayout.LayoutParams(0, 0, 1f));
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setClipChildren(false);
+        sv.setClipToPadding(false);
+        sv.setPadding(0, dp(8), 0, dp(24));
+        grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setClipChildren(false);
+        grid.setPadding(dp(36), 0, dp(36), 0);
+        sv.addView(grid);
+        page.addView(sv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         root.addView(page, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -87,12 +89,11 @@ public class MainActivity extends Activity {
     }
 
     private void loadApps() {
-        row.removeAllViews();
-        PackageManager pm = getPackageManager();
+        grid.removeAllViews();
+        final PackageManager pm = getPackageManager();
         List<ResolveInfo> all = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         seen.add(getPackageName());
-
         String[] cats = {Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER};
         for (String c : cats) {
             Intent i = new Intent(Intent.ACTION_MAIN).addCategory(c);
@@ -100,67 +101,112 @@ public class MainActivity extends Activity {
                 if (seen.add(ri.activityInfo.packageName)) all.add(ri);
             }
         }
-        final PackageManager fpm = pm;
-        Collections.sort(all, (a, b2) -> a.loadLabel(fpm).toString()
-                .compareToIgnoreCase(b2.loadLabel(fpm).toString()));
+        Collections.sort(all, (a, b2) -> a.loadLabel(pm).toString()
+                .compareToIgnoreCase(b2.loadLabel(pm).toString()));
 
+        int cols = Math.max(3, Math.round(screenW / (float) dp(240)));
+        int tileW = (screenW - dp(72)) / cols;
+
+        LinearLayout row = null;
         View first = null;
-        for (ResolveInfo ri : all) {
-            final Intent launch = new Intent(Intent.ACTION_MAIN)
-                    .setClassName(ri.activityInfo.packageName, ri.activityInfo.name)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            final String pkg = ri.activityInfo.packageName;
-            View t = makeTile(ri.loadIcon(pm), ri.loadLabel(pm).toString(), launch, pkg);
+        int n = all.size() + 1; // +1 settings tile
+        for (int idx = 0; idx < n; idx++) {
+            if (idx % cols == 0) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setClipChildren(false);
+                grid.addView(row);
+            }
+            View t;
+            if (idx < all.size()) {
+                ResolveInfo ri = all.get(idx);
+                Intent launch = new Intent(Intent.ACTION_MAIN)
+                        .setClassName(ri.activityInfo.packageName, ri.activityInfo.name)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                t = makeTile(tileW, ri.activityInfo.loadBanner(pm), ri.loadIcon(pm),
+                        ri.loadLabel(pm).toString(), launch, ri.activityInfo.packageName);
+            } else {
+                t = makeTile(tileW, null, null, "Settings",
+                        new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), null);
+            }
             row.addView(t);
             if (first == null) first = t;
         }
-        // Settings shortcut
-        row.addView(makeTile(null, "Settings",
-                new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), null));
         if (first != null) first.requestFocus();
     }
 
-    private View makeTile(android.graphics.drawable.Drawable icon, String label,
+    private View makeTile(int tileW, Drawable banner, Drawable icon, String label,
                           final Intent launch, final String pkg) {
+        int cardW = tileW - dp(24);
+        int cardH = cardW * 9 / 16;
+
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setGravity(Gravity.CENTER_HORIZONTAL);
-        tile.setPadding(dp(10), dp(14), dp(10), dp(10));
+        tile.setLayoutParams(new LinearLayout.LayoutParams(tileW, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tile.setPadding(dp(12), dp(12), dp(12), dp(8));
         tile.setFocusable(true);
         tile.setClickable(true);
 
-        ImageView iv = new ImageView(this);
-        if (icon != null) iv.setImageDrawable(icon);
-        else iv.setBackground(round(0xFF3A3A3C));
-        tile.addView(iv, new LinearLayout.LayoutParams(dp(88), dp(88)));
+        final FrameLayout card = new FrameLayout(this);
+        card.setBackground(rounded(0xFF2C2C2E, 16));
+        card.setClipToOutline(true);
+        card.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 16 * d);
+            }
+        });
+
+        if (banner != null) {
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setImageDrawable(banner);
+            card.addView(iv, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else if (icon != null) {
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setImageDrawable(icon);
+            int s = cardH * 60 / 100;
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(s, s, Gravity.CENTER);
+            card.addView(iv, lp);
+        } else {
+            TextView g = new TextView(this);
+            g.setText("\u2699");
+            g.setTextColor(Color.WHITE);
+            g.setTextSize(36);
+            g.setGravity(Gravity.CENTER);
+            card.addView(g, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        tile.addView(card, new LinearLayout.LayoutParams(cardW, cardH));
 
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextColor(Color.WHITE);
-        tv.setTextSize(13);
+        tv.setTextColor(0xFFE5E5EA);
+        tv.setTextSize(14);
         tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(0, dp(8), 0, 0);
-        tile.addView(tv, new LinearLayout.LayoutParams(dp(110), ViewGroup.LayoutParams.WRAP_CONTENT));
+        tile.addView(tv, new LinearLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(dp(10), dp(16), dp(10), dp(16));
-        tile.setLayoutParams(lp);
+        final GradientDrawable ring = new GradientDrawable();
+        ring.setColor(Color.TRANSPARENT);
+        ring.setStroke(dp(5), Color.WHITE);
+        ring.setCornerRadius(dp(16));
 
-        final GradientDrawable focused = round(0x33FFFFFF);
         tile.setOnFocusChangeListener((v, has) -> {
-            // instant, no animation: light highlight + small scale
-            v.setBackground(has ? focused : null);
-            v.setScaleX(has ? 1.1f : 1f);
-            v.setScaleY(has ? 1.1f : 1f);
+            // instant (no animation): white ring + slight enlarge
+            card.setForeground(has ? ring : null);
+            v.setScaleX(has ? 1.07f : 1f);
+            v.setScaleY(has ? 1.07f : 1f);
+            v.setTranslationZ(has ? 8 : 0);
         });
         tile.setOnClickListener(v -> {
             try { startActivity(launch); } catch (Exception ignored) { }
         });
         if (pkg != null) {
             tile.setOnLongClickListener(v -> {
-                // long-press OK = app info (clear cache / force stop)
                 try {
                     startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -171,10 +217,10 @@ public class MainActivity extends Activity {
         return tile;
     }
 
-    private GradientDrawable round(int color) {
+    private GradientDrawable rounded(int color, int radiusDp) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
-        g.setCornerRadius(dp(18));
+        g.setCornerRadius(dp(radiusDp));
         return g;
     }
 
