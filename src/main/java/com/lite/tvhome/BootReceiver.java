@@ -7,9 +7,6 @@ import android.content.Intent;
 public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
-        if (Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) {
-            c.startActivity(new Intent(c, WelcomeActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        }
+        // Welcome screen removed: intentionally does nothing.
     }
 }
