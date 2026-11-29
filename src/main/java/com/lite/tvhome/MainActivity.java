@@ -1,7 +1,10 @@
 package com.lite.tvhome;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
@@ -33,6 +36,7 @@ import java.util.Set;
 public class MainActivity extends Activity {
 
     private LinearLayout grid;
+    private TextView net;
     private float d;
     private int screenW;
 
@@ -53,15 +57,30 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
 
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(48), dp(20), dp(48), dp(4));
+
+        header.addView(makePill("\u2699  Settings", new Intent(Settings.ACTION_SETTINGS)));
+        header.addView(makePill("Wi-Fi", new Intent(Settings.ACTION_WIFI_SETTINGS)));
+
+        View fill = new View(this);
+        header.addView(fill, new LinearLayout.LayoutParams(0, 0, 1f));
+
+        net = new TextView(this);
+        net.setTextSize(16);
+        net.setPadding(0, 0, dp(24), 0);
+        header.addView(net);
+
         TextClock clock = new TextClock(this);
         clock.setFormat12Hour("h:mm a");
         clock.setFormat24Hour("HH:mm");
         clock.setTextColor(Color.WHITE);
         clock.setTextSize(30);
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        clock.setGravity(Gravity.END);
-        clock.setPadding(dp(48), dp(24), dp(48), dp(4));
-        page.addView(clock, new LinearLayout.LayoutParams(
+        header.addView(clock);
+        page.addView(header, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ScrollView sv = new ScrollView(this);
@@ -86,6 +105,33 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         loadApps();
+        refreshNet();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshNet();
+    }
+
+    private void refreshNet() {
+        String text = "\u25CF  No network";
+        int color = 0xFFFF6B6B;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkInfo ni = cm.getActiveNetworkInfo();
+            if (ni != null && ni.isConnected()) {
+                color = 0xFF5AD07A;
+                if (ni.getType() == ConnectivityManager.TYPE_WIFI) text = "\u25CF  Wi-Fi";
+                else if (ni.getType() == ConnectivityManager.TYPE_ETHERNET) text = "\u25CF  Ethernet";
+                else text = "\u25CF  Online";
+            }
+        } catch (Exception e) {
+            net.setText("");
+            return;
+        }
+        net.setText(text);
+        net.setTextColor(color);
     }
 
     private void loadApps() {
@@ -109,7 +155,7 @@ public class MainActivity extends Activity {
 
         LinearLayout row = null;
         View first = null;
-        int n = all.size() + 1; // +1 settings tile
+        int n = all.size();
         for (int idx = 0; idx < n; idx++) {
             if (idx % cols == 0) {
                 row = new LinearLayout(this);
@@ -117,18 +163,12 @@ public class MainActivity extends Activity {
                 row.setClipChildren(false);
                 grid.addView(row);
             }
-            View t;
-            if (idx < all.size()) {
-                ResolveInfo ri = all.get(idx);
-                Intent launch = new Intent(Intent.ACTION_MAIN)
-                        .setClassName(ri.activityInfo.packageName, ri.activityInfo.name)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                t = makeTile(tileW, ri.activityInfo.loadBanner(pm), ri.loadIcon(pm),
-                        ri.loadLabel(pm).toString(), launch, ri.activityInfo.packageName);
-            } else {
-                t = makeTile(tileW, null, null, "Settings",
-                        new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), null);
-            }
+            ResolveInfo ri = all.get(idx);
+            Intent launch = new Intent(Intent.ACTION_MAIN)
+                    .setClassName(ri.activityInfo.packageName, ri.activityInfo.name)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            View t = makeTile(tileW, ri.activityInfo.loadBanner(pm), ri.loadIcon(pm),
+                    ri.loadLabel(pm).toString(), launch, ri.activityInfo.packageName);
             row.addView(t);
             if (first == null) first = t;
         }
@@ -215,6 +255,35 @@ public class MainActivity extends Activity {
             });
         }
         return tile;
+    }
+
+    private View makePill(String text, final Intent intent) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(16);
+        t.setPadding(dp(18), dp(10), dp(18), dp(10));
+        t.setFocusable(true);
+        t.setClickable(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, dp(14), 0);
+        t.setLayoutParams(lp);
+        t.setBackground(rounded(0x22FFFFFF, 22));
+        final GradientDrawable on = rounded(0x66FFFFFF, 22);
+        final GradientDrawable off = rounded(0x22FFFFFF, 22);
+        t.setOnFocusChangeListener((v, has) -> v.setBackground(has ? on : off));
+        t.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception e) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception ignored) { }
+            }
+        });
+        return t;
     }
 
     private GradientDrawable rounded(int color, int radiusDp) {
